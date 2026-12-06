@@ -41,6 +41,7 @@ a.ghost{display:inline-block;text-decoration:none;color:var(--tx)}
 .mbox{background:var(--sf);border:1px solid var(--bd);border-radius:20px;padding:18px;max-width:420px;width:100%;max-height:85vh;overflow:auto}
 .mq{padding:10px 0;border-bottom:1px solid var(--bd)}.mq .chk{margin:6px 0}
 li.ing{display:block}.ir{display:flex;justify-content:space-between;gap:8px;padding:2px 0}.ir.alt{padding-left:12px;color:var(--mu)}
+.bonrow{border-bottom:1px solid var(--bd);padding:8px 0}
 .sub{background:var(--in);border:1px dashed var(--bd);border-radius:14px;padding:10px 12px;margin:10px 0}
 .sub textarea{background:var(--bg)}
 .steps{white-space:pre-wrap;line-height:1.6;margin:4px 0 8px}
@@ -106,8 +107,8 @@ const catOf=i=>{const cs=S.cats||CATS;return (i.cat&&cs.includes(i.cat))?i.cat:(
 const HUE={'Lebensmittel':145,'Getränke':205,'Haushalt & Reinigung':265,'Körperpflege':330,'Technik & Büro':12,'Garten':95,'Werkstatt':40,'Sonstiges':215};
 const catStyle=c=>{let x=HUE[c];if(x===undefined){x=0;for(const ch of c)x=(x*31+ch.charCodeAt(0))%360}return `--c:${x};--s:${c==='Sonstiges'?'8%':'70%'}`};
 const catOpts=s=>(S.cats||CATS).map(c=>`<option${c===s?' selected':''}>${esc(c)}</option>`).join('');
-let vcat='Lebensmittel',sugOpen=false,scat='',rtext='',ocrMsg='',lastImport='';
-const APP_VERSION='04.12.2026 · Stand 8';
+let vcat='Lebensmittel',sugOpen=false,scat='',rtext='',ocrMsg='',lastImport='',locF='',bon=null,bonMsg='';
+const APP_VERSION='04.12.2026 · Stand 9';
 const isHid=(c,n)=>(S.hide||[]).includes(c+'|'+n);
 let M={hh:[],cur:null},S={items:[],shop:[],recipes:[]},tab='vorrat',open=null,draft=null,por={},unlocked=null,setup=false,editId=null;
 const lget=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
@@ -154,8 +155,12 @@ function sync(){
   if(ch)save();return low;
 }
 /* ---------- Ansichten ---------- */
+const LOC_DEF=['Kühlschrank','Gefrierschrank','Vorratsschrank','Keller','Speisekammer','Küche','Garage'];
+function locList(){const s=new Set(LOC_DEF);S.items.forEach(i=>{if(i.loc)s.add(i.loc)});return `<datalist id="dll">${[...s].map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`}
+function locBar(ls){if(!ls.length)return '';return `<div class="row"><select id="lf" aria-label="Lagerort filtern"><option value="">Alle Lagerorte</option>${ls.map(l=>`<option${l===locF?' selected':''}>${esc(l)}</option>`).join('')}</select></div>`}
 function addForm(){return `<details class="card"><summary>Artikel hinzufügen</summary>
   <div class="row"><input id="n" class="grow" placeholder="Name, z. B. Nudeln"></div>
+  <div class="row"><input id="al" class="grow" list="dll" placeholder="Lagerort (optional), z. B. Keller" aria-label="Lagerort"></div>${locList()}
   ${vcat==='Lebensmittel'?`<div class="row"><select id="gr" aria-label="Gruppe"><option value="">Gruppe: automatisch</option>${GROUPS.map(g=>`<option>${esc(g)}</option>`).join('')}</select></div>`:''}
   <div class="row"><input id="q" class="sm" type="number" step="any" min="0" placeholder="Menge"><select id="u">${unitOpts('Stk')}</select></div>
   <label class="l">Erinnern ab Mindestbestand</label><div class="row"><input id="m" class="sm" type="number" step="any" min="0" value="1"></div>
@@ -172,16 +177,110 @@ function vorrat(){
   const low=sync();let h='';
   if(low.length)h+=`<div class="warn"><b>Bald leer</b>${low.map(i=>`<div>${esc(i.name)}: noch ${fmt(cur(i))} ${i.unit}${i.perDay>0?`, reicht ca. ${left(i)} Tage`:''}. Steht auf der Einkaufsliste.</div>`).join('')}</div>`;
   if('Notification' in window&&Notification.permission==='default')h+=`<p><button class="ghost" data-a="notif">Erinnerungen am Gerät erlauben</button></p>`;
-  const list=S.items.filter(i=>catOf(i)===vcat);
-  const body=addForm()+(list.length?'':`<div class="empty">Noch nichts in „${esc(vcat)}“. Nimm einen Vorschlag oder lege einen Artikel an.</div>`)+groupedList(list,i=>{const c=cur(i),lw=isLow(i);if(editId===i.id)return editForm(i);
+  const locsC=[...new Set(S.items.filter(i=>catOf(i)===vcat&&i.loc).map(i=>i.loc))];if(locF&&!locsC.includes(locF))locF='';
+  const list=S.items.filter(i=>catOf(i)===vcat&&(!locF||i.loc===locF));
+  const body=locBar(locsC)+addForm()+(list.length?'':`<div class="empty">Noch nichts in „${esc(vcat)}“. Nimm einen Vorschlag oder lege einen Artikel an.</div>`)+groupedList(list,i=>{const c=cur(i),lw=isLow(i);if(editId===i.id)return editForm(i);
     return `<div class="card${lw?' low':''}"><div class="top"><span class="nm">${esc(i.name)}</span><span class="big">${fmt(c)} <small>${i.unit}</small></span></div>
-    <div class="mu">Mindestbestand ${fmt(i.min)} ${i.unit}${i.perDay>0?` · Verbrauch ${fmt(i.cons.a)} ${i.unit} pro ${i.cons.p==1?'Tag':i.cons.p==7?'Woche':'Monat'} · reicht ca. ${left(i)} Tage`:''}</div>
+    <div class="mu">Mindestbestand ${fmt(i.min)} ${i.unit}${i.perDay>0?` · Verbrauch ${fmt(i.cons.a)} ${i.unit} pro ${i.cons.p==1?'Tag':i.cons.p==7?'Woche':'Monat'} · reicht ca. ${left(i)} Tage`:''}${i.loc?` · 📍 ${esc(i.loc)}`:''}</div>
     <div class="row"><button class="ic" data-a="dec" data-id="${i.id}" aria-label="weniger">−</button><button class="ic" data-a="inc" data-id="${i.id}" aria-label="mehr">+</button>
     <input class="sm" type="number" step="any" min="0" value="${Math.round(c*100)/100}" data-set="${i.id}" aria-label="Menge setzen"><span class="grow"></span><button class="ghost" data-a="editItem" data-id="${i.id}">Bearbeiten</button><button class="del" data-a="delItem" data-id="${i.id}">Löschen</button></div></div>`})+suggest();
   return h+`<div class="catgrid">${S.cats.map(c=>`<button class="cat${c===vcat?' on':''}" style="${catStyle(c)}" data-vc="${esc(c)}" aria-expanded="${c===vcat}"><span>${esc(c)}</span><span class="mu">${S.items.filter(i=>catOf(i)===c).length||''}</span></button>`).join('')}</div>`+(S.cats.includes(vcat)?`<div class="catbody" style="${catStyle(vcat)}">${body}</div>`:'');
 }
+/* ---------- Einkauf einlesen (Foto oder Text) ---------- */
+const BON_SKIP=/(^\s*\d{5}\b|summe|gesamt|total|zu zahlen|zahlbetrag|betrag|\bbar\b|ec[- ]?karte|girocard|visa|mastercard|mwst|\bust\b|ust-?id|netto|brutto|rückgeld|rueckgeld|wechselgeld|kartenzahlung|zahlung|datum|uhrzeit|kasse|\bbon\b|beleg|filiale|\btel\b|fax|www\.|http|gmbh|\bkg\b\s*$|str\.|stra(ß|ss)e|vielen dank|danke|rabatt|gutschein|pfand|leergut|payback|punkte|treue|steuer|\beur\b|€|kundenkarte|\*{3,}|-{3,}|={3,})/i;
+const SYN=[[/spaghetti|penne|fusilli|makkaroni|tagliatelle|spirelli|farfalle|rigatoni/i,'Nudeln'],[/vollmilch|h-?milch|frischmilch|landmilch/i,'Milch'],[/toast/i,'Toastbrot'],[/hack/i,'Hackfleisch'],[/h(ä|ae)hnchen|hühn/i,'Hähnchenbrust'],[/kartoffel/i,'Kartoffeln'],[/zwiebel/i,'Zwiebeln'],[/apfel|äpfel/i,'Äpfel'],[/banane/i,'Bananen'],[/\beier?\b/i,'Eier']];
+const nrmN=s=>String(s).toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/\b(bio|frisch\w*|gut|guenstig|natur|premium|xl|stk|stueck|pck|packung|beutel|dose|flasche|glas|je|ca)\b/g,' ').replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim();
+const stemW=w=>w.replace(/(en|er|e|n|s)$/,'');
+const lev=(a,b)=>{const d=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){let p=d[0];d[0]=i;for(let j=1;j<=b.length;j++){const t=d[j];d[j]=Math.min(d[j]+1,d[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=t}}return d[b.length]};
+const tokW=s=>nrmN(s).split(' ').filter(w=>w.length>2).map(stemW);
+function matchScore(a,b){if(!a.length||!b.length)return 0;let hit=0;
+  for(const x of b){if(a.some(y=>y===x||(x.length>=4&&y.includes(x))||(y.length>=4&&x.includes(y))||(x.length>=5&&lev(x,y)<=1)))hit++}
+  return hit/b.length}
+function bonMatch(name){
+  const a=tokW(name);for(const [re,to] of SYN)if(re.test(name))a.push(...tokW(to));
+  let best={s:0};for(const i of S.items){const s=matchScore(a,tokW(i.name));if(s>best.s)best={s,it:i}}
+  if(best.it&&best.s>=0.6)return {it:best.it};
+  let ce=null,bs=0;for(const c of Object.keys(CAT))for(const e of CAT[c]){const s=matchScore(a,tokW(e[0]))*0.95;if(s>bs){bs=s;ce={c,e}}}
+  return ce&&bs>=0.6?{ce}:{};
+}
+const numD=s=>parseFloat(String(s).replace(',','.'));
+function parseBon(text){
+  const rows=[];
+  for(const raw of String(text).split('\n')){
+    let l=raw.replace(/\s+/g,' ').trim();if(l.length<3)continue;
+    const letters=l.replace(/[^A-Za-zÄÖÜäöüß]/g,'').length;
+    const wm=l.match(/(\d+[.,]\d{1,3})\s*kg\b/i);
+    if(wm&&rows.length&&letters<=8&&/[x×]|eur|€/i.test(l)){rows[rows.length-1].kg=numD(wm[1]);continue}
+    if(letters<3||BON_SKIP.test(l))continue;
+    l=l.replace(/\s*-?\d{1,3}[.,]\d{2}\s*(?:[ABC*]|€|EUR)?\s*$/i,'');
+    let n=1,m;
+    if((m=l.match(/^(\d{1,2})\s*[xX×]\s+/))){n=+m[1];l=l.slice(m[0].length)}
+    else if((m=l.match(/\s(\d{1,2})\s*[xX×]\s*\d+[.,]\d{2}/))){n=+m[1];l=l.replace(m[0],' ')}
+    l=l.replace(/\d+[.,]\d{2}\s*(?:[ABC*]|€|EUR)?/g,' ');
+    let size=null;
+    if((m=l.match(/(\d+(?:[.,]\d+)?)\s*(kg|g|ml|l|cl)\b/i))){size={v:numD(m[1]),u:m[2].toLowerCase()};l=l.replace(m[0],' ')}
+    else if((m=l.match(/\b(\d{1,3})\s*er\b/i))){size={v:+m[1],u:'Stk'};l=l.replace(m[0],' ')}
+    l=l.replace(/[^A-Za-zÄÖÜäöüß\- &\/]/g,' ').replace(/\s+/g,' ').trim();
+    if(l.replace(/[^A-Za-zÄÖÜäöüß]/g,'').length<3)continue;
+    rows.push({name:cap(l.toLowerCase()),n,size,kg:null});
+  }
+  return rows;
+}
+function bonFill(src){
+  const m=bonMatch(src.name),it=m.it,ce=m.ce;
+  const u=it?it.unit:ce?ce.e[1]:(src.size&&/^(g|kg|ml|l|cl)$/.test(src.size.u)?(src.size.u==='cl'?'ml':src.size.u):'Stk');
+  const n=src.n||1;let base=null,q,est=false;
+  if(src.kg&&(u==='g'||u==='kg'))base=convertAmt(src.kg,'kg',u,src.name);
+  else if(src.size){const sv=src.size.u==='cl'?src.size.v*10:src.size.v,su=src.size.u==='cl'?'ml':src.size.u;
+    if(su==='Stk'){if(u==='Stk'||u==='Pck')base=sv}else{const c=convertAmt(sv,su,u,src.name);if(c!==null)base=c}}
+  if(base!==null)q=Math.round(base*(src.kg?1:n)*100)/100;
+  else if(u==='Stk'||u==='Pck')q=n;
+  else{q=((it&&it.restock)||(ce&&ce.e[2])||1)*n;est=true}
+  const cat=it?catOf(it):(ce&&S.cats.includes(ce.c)?ce.c:'Sonstiges');
+  return {on:!!(it||ce),unk:!(it||ce),src,name:it?it.name:(ce?ce.e[0]:src.name),q,u,itemId:it?it.id:null,cat,grp:ce?ce.e[3]:undefined,min:ce?ce.e[2]:0,loc:(it&&it.loc)||'',est,isNew:!it};
+}
+async function bonOcr(f){
+  if(!f)return;const st=m=>{bonMsg=m;const e=$('#bst');if(e)e.textContent=m};
+  try{
+    st('Foto wird vorbereitet …');
+    await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',()=>window.Tesseract);
+    const bmp=await createImageBitmap(f),k=Math.min(1,3000/Math.max(bmp.width,bmp.height)),cv=document.createElement('canvas');
+    cv.width=Math.round(bmp.width*k);cv.height=Math.round(bmp.height*k);
+    const cx=cv.getContext('2d');cx.filter='grayscale(1) contrast(1.4)';cx.drawImage(bmp,0,0,cv.width,cv.height);
+    const blob=await new Promise(r=>cv.toBlob(r,'image/png'));
+    const res=await Tesseract.recognize(blob,'deu',{logger:m=>{if(m.status)st(m.status==='recognizing text'?'Text wird erkannt … '+Math.round((m.progress||0)*100)+' %':'Erkennung wird geladen (einmalig, kann dauern) …')}});
+    const txt=(res.data&&res.data.text)||'';if(!txt.trim())throw new Error('leer');
+    setBon(txt);
+  }catch(e){st('Das Foto konnte nicht ausgewertet werden. Prüfe die Internetverbindung oder füge den Text ein.')}
+}
+function setBon(txt){bon={raw:txt,rows:parseBon(txt).map(bonFill)};bonMsg='';render()}
+function bookBon(){
+  let n=0;
+  for(const r of bon.rows){
+    if(!r.on||!(r.q>0))continue;
+    let it=r.itemId&&S.items.find(i=>i.id===r.itemId);
+    if(!it)it=S.items.find(i=>sameN(i.name,r.name)&&catOf(i)===r.cat);
+    if(it){const c=convertAmt(r.q,r.u,it.unit,it.name);it.qty=cur(it)+(c===null?r.q:c);it.ts=Date.now();if(r.loc&&!it.loc)it.loc=r.loc}
+    else{it={id:uid(),cat:S.cats.includes(r.cat)?r.cat:'Sonstiges',grp:r.grp,name:r.name,unit:r.u,qty:r.q,ts:Date.now(),min:(r.min&&r.q>r.min)?r.min:0,cons:{a:0,p:1},perDay:0,restock:0,loc:r.loc||undefined};S.items.push(it)}
+    S.shop=S.shop.filter(s=>!(s.itemId===it.id)&&!sameN(s.name,it.name));
+    n++;
+  }
+  bon=null;sync();save();toast(n?n+(n>1?' Artikel':' Artikel')+' ins Lager gebucht.':'Nichts gebucht.');render();
+}
+function bonView(){
+  const rows=bon.rows;
+  return `${locList()}<div class="card"><div class="nm">Erkannte Artikel</div><p class="mu">Prüfe die Liste: Haken setzen oder entfernen, Name und Menge anpassen. Mit „Ins Lager buchen“ werden die Mengen zum Bestand addiert.</p>
+  ${rows.length?rows.map((r,i)=>`<div class="bonrow"><label class="chk"><input type="checkbox" data-bi="${i}" data-bf="on"${r.on?' checked':''}><span class="mu">${r.itemId?'im Lager':r.unk?'neu, nicht zugeordnet (Haken setzen, wenn gewünscht)':'neu in '+esc(r.cat)}</span></label>
+    <div class="row"><input class="grow" data-bi="${i}" data-bf="name" value="${esc(r.name)}" aria-label="Artikel"><input class="sm" type="number" step="any" min="0" data-bi="${i}" data-bf="q" value="${r.q}" aria-label="Menge"><select data-bi="${i}" data-bf="u" aria-label="Einheit">${unitOpts(r.u)}</select></div>
+    ${r.isNew?`<div class="row"><input class="grow" list="dll" data-bi="${i}" data-bf="loc" placeholder="Lagerort (optional)" value="${esc(r.loc)}" aria-label="Lagerort"></div>`:''}
+    ${r.est?'<div class="mu" style="color:var(--wb)">Menge geschätzt, bitte prüfen</div>':''}</div>`).join(''):'<div class="empty">Keine Artikel erkannt. Korrigiere den Text unten und werte ihn neu aus.</div>'}
+  <div class="row"><button class="pr" data-a="bonbook">Ins Lager buchen</button><button class="ghost" data-a="bondrop">Verwerfen</button></div>
+  <details><summary>Erkannter Text</summary><textarea id="bt" rows="6">${esc(bon.raw)}</textarea><div class="row"><button class="ghost" data-a="bonparse">Text neu auswerten</button></div></details></div>`;
+}
 function einkauf(){
-  let h=`<div class="card"><div class="row"><input id="sn" class="grow" placeholder="Artikel"><input id="sa" class="sm" type="number" step="any" min="0" placeholder="Menge"><select id="su">${unitOpts('Stk')}</select><button class="pr" data-a="addShop">Hinzufügen</button></div></div>`;
+  if(bon)return bonView();
+  let h=`<div class="card"><div class="nm">Einkauf einlesen</div><div class="row"><label class="ghost" style="display:inline-block;cursor:pointer">📷 Bon oder Zettel fotografieren<input id="bfile" type="file" accept="image/*" hidden></label></div><div class="mu" id="bst" role="status">${esc(bonMsg)}</div><details><summary>Oder Text einfügen</summary><textarea id="bt2" rows="4" placeholder="Ein Artikel pro Zeile, z. B. 2 x Milch 1L"></textarea><div class="row"><button class="ghost" data-a="bontext">Text auswerten</button></div></details></div>
+  <div class="card"><div class="row"><input id="sn" class="grow" placeholder="Artikel"><input id="sa" class="sm" type="number" step="any" min="0" placeholder="Menge"><select id="su">${unitOpts('Stk')}</select><button class="pr" data-a="addShop">Hinzufügen</button></div></div>`;
   if(!S.shop.length)return h+`<div class="empty">Die Einkaufsliste ist leer. Knappe Artikel erscheinen hier automatisch.</div>`;
   h+=S.shop.map(s=>`<div class="card ${s.done?'done':''}"><div class="top"><label class="chk"><input type="checkbox" data-chk="${s.id}"${s.done?' checked':''}><span class="nm">${esc(s.name)}</span></label><span>${fmt(s.amt)} ${s.unit} <button class="del" data-a="delShop" data-id="${s.id}" aria-label="Entfernen">×</button></span></div></div>`).join('');
   return h+(S.shop.some(s=>s.done)?`<button class="pr" data-a="bought">Abgehakte ins Lager legen</button>`:`<p class="mu">Hake gekaufte Artikel ab, um sie ins Lager zu buchen.</p>`);
@@ -520,6 +619,7 @@ function editForm(i){
   const p=i.cons&&i.cons.p||1,a=i.cons?i.cons.a:0;
   return `<div class="card"><div class="nm">Artikel bearbeiten</div>
   <div class="row"><input id="en" class="grow" value="${esc(i.name)}" aria-label="Name"></div>
+  <div class="row"><input id="el" class="grow" list="dll" placeholder="Lagerort (optional)" value="${esc(i.loc||'')}" aria-label="Lagerort"></div>${locList()}
   <div class="row"><select id="ect" aria-label="Bereich">${catOpts(catOf(i))}</select></div>
   ${catOf(i)==='Lebensmittel'?`<div class="row"><select id="egr" aria-label="Gruppe">${GROUPS.map(g=>`<option${g===grpOf(i)?' selected':''}>${esc(g)}</option>`).join('')}</select></div>`:''}
   <div class="row"><input id="eq" class="sm" type="number" step="any" min="0" value="${Math.round(cur(i)*100)/100}" aria-label="Menge"><select id="eu" aria-label="Einheit">${unitOpts(i.unit)}</select></div>
@@ -685,7 +785,7 @@ function readDraft(){
 }
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-tab],[data-a],[data-vc]');if(!t)return;
-  if(t.dataset.vc){vcat=vcat===t.dataset.vc?'':t.dataset.vc;sugOpen=false;return render()}
+  if(t.dataset.vc){vcat=vcat===t.dataset.vc?'':t.dataset.vc;sugOpen=false;locF='';return render()}
   if(t.dataset.tab){tab=t.dataset.tab;return render()}
   const a=t.dataset.a,id=t.dataset.id,it=S.items.find(i=>i.id===id),r=S.recipes.find(x=>x.id===id);
   if(a==='notif'){try{Notification.requestPermission().then(render)}catch(x){}return}
@@ -702,6 +802,10 @@ document.addEventListener('click',e=>{
   if(a==='catdel'){const c=t.dataset.c,k=S.items.filter(i=>catOf(i)===c).length;
     if(k&&!confirm(k+' Artikel wandern nach „Sonstiges“. Bereich „'+c+'“ entfernen?'))return;
     S.items.forEach(i=>{if(catOf(i)===c)i.cat='Sonstiges'});S.cats=S.cats.filter(x=>x!==c);if(vcat===c)vcat='';save();return render()}
+  if(a==='bontext'){const tx=($('#bt2').value||'').trim();if(!tx)return toast('Bitte Text eingeben.');setBon(tx);return}
+  if(a==='bonparse'){setBon($('#bt').value);return}
+  if(a==='bondrop'){bon=null;bonMsg='';return render()}
+  if(a==='bonbook'){bookBon();return}
   if(a==='joinok'){doJoin();return}
   if(a==='joinno'){joinReq=null;joinMsg='';history.replaceState(null,'',location.pathname+location.search);return render()}
   if(a==='fbsave'){const tx=$('#fbc').value,
@@ -728,7 +832,7 @@ document.addEventListener('click',e=>{
   if(a==='addItem'){
     const n=$('#n').value.trim();if(!n)return toast('Bitte einen Namen eingeben.');
     const ca=+$('#ca').value||0,cp=+$('#cp').value;
-    S.items.push({id:uid(),cat:vcat,grp:($('#gr')||{}).value||undefined,name:n,unit:$('#u').value,qty:+$('#q').value||0,ts:Date.now(),min:+$('#m').value||0,cons:{a:ca,p:cp},perDay:ca/cp,restock:+$('#r').value||0});
+    S.items.push({id:uid(),cat:vcat,grp:($('#gr')||{}).value||undefined,loc:($('#al')||{}).value.trim()||undefined,name:n,unit:$('#u').value,qty:+$('#q').value||0,ts:Date.now(),min:+$('#m').value||0,cons:{a:ca,p:cp},perDay:ca/cp,restock:+$('#r').value||0});
     save();return render();
   }
   if(a==='inc'||a==='dec'){const c=cur(it),s=STEP[it.unit]||1;it.qty=Math.max(0,c+(a==='inc'?s:-s));it.ts=Date.now();save();return render()}
@@ -740,7 +844,7 @@ document.addEventListener('click',e=>{
   if(a==='saveItem'){const n=$('#en').value.trim();if(!n)return toast('Bitte einen Namen eingeben.');
     const u=$('#eu').value,ca=+$('#eca').value||0,cp=+$('#ecp').value,on=it.name,ou=it.unit,d=findItem(n,u);
     if(d&&d!==it)return toast('Diesen Artikel gibt es schon.');
-    it.name=n;it.unit=u;it.cat=$('#ect').value;if($('#egr'))it.grp=$('#egr').value;it.qty=+$('#eq').value||0;it.ts=Date.now();it.min=+$('#em').value||0;it.cons={a:ca,p:cp};it.perDay=ca/cp;it.restock=+$('#er').value||0;
+    it.name=n;it.unit=u;{const lv=$('#el').value.trim();if(lv)it.loc=lv;else delete it.loc}it.cat=$('#ect').value;if($('#egr'))it.grp=$('#egr').value;it.qty=+$('#eq').value||0;it.ts=Date.now();it.min=+$('#em').value||0;it.cons={a:ca,p:cp};it.perDay=ca/cp;it.restock=+$('#er').value||0;
     S.shop.forEach(s=>{if(s.itemId===it.id){s.name=n;s.unit=u}});
     S.recipes.forEach(r=>r.ing.forEach(g=>{if(g.n.trim().toLowerCase()===on.trim().toLowerCase()&&g.u===ou){g.n=n;g.u=u}}));
     editId=null;save();return render()}
@@ -786,6 +890,16 @@ document.addEventListener('click',e=>{
 document.addEventListener('change',e=>{
   const t=e.target;
   if(/^alt\d+$/.test(t.name||'')&&pick){pick.ch[+t.name.slice(3)]=+t.value;return}
+  if(t.id==='bfile'){const f=t.files&&t.files[0];t.value='';if(f)bonOcr(f);return}
+  if(t.id==='lf'){locF=t.value;render();return}
+  if(t.dataset.bi!==undefined&&bon){
+    const r=bon.rows[+t.dataset.bi],f=t.dataset.bf;
+    if(f==='on')r.on=t.checked;
+    else if(f==='q')r.q=+t.value||0;
+    else if(f==='u')r.u=t.value;
+    else if(f==='loc')r.loc=t.value;
+    else if(f==='name'){const on=r.on,loc=r.loc;Object.assign(r,bonFill(Object.assign({},r.src,{name:t.value})),{on});if(loc&&!r.loc)r.loc=loc}
+    render();return}
   if(t.id==='rfile'){const f=t.files&&t.files[0];t.value='';if(f)ocrFile(f);return}
   if(t.id==='hsel'){save();loadH(t.value);saveM();render()}
   else if(t.dataset.set){const i=S.items.find(x=>x.id===t.dataset.set);i.qty=Math.max(0,+t.value||0);i.ts=Date.now();save();render()}
